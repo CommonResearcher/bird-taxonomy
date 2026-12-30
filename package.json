@@ -1,0 +1,39 @@
+{
+  "name": "bird-taxonomy",
+  "version": "0.1.0",
+  "description": "Shared eBird taxonomy, IUCN Red List, AVONET traits, regional checklists, and lookup utilities for birding apps.",
+  "type": "module",
+  "license": "MIT",
+  "private": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CommonResearcher/bird-taxonomy.git"
+  },
+  "exports": {
+    ".": {
+      "types": "./js/index.d.ts",
+      "import": "./js/index.js"
+    },
+    "./lookup": {
+      "types": "./js/species-lookup.d.ts",
+      "import": "./js/species-lookup.js"
+    },
+    "./regions": {
+      "types": "./js/region-coords.d.ts",
+      "import": "./js/region-coords.js"
+    },
+    "./iucn": {
+      "types": "./js/species-iucn.d.ts",
+      "import": "./js/species-iucn.js"
+    },
+    "./data/*": "./data/*"
+  },
+  "files": [
+    "data",
+    "js",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/verify.mjs"
+  }
+}
