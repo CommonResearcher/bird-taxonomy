@@ -34,10 +34,34 @@ import { loadStaticIucnCategory, peekStaticIucnCategory } from "bird-taxonomy/iu
 import extinctSpecies from "bird-taxonomy/data/guide-extinct-species.json";
 ```
 
+## macOS / Swift에서 사용하기 (SwiftPM)
+
+`Package.swift`에 Git 의존성을 추가하고 타깃에 `BirdTaxonomy` 제품을 연결합니다.
+
+```swift
+dependencies: [
+  .package(url: "https://github.com/CommonResearcher/bird-taxonomy.git", from: "0.2.0")
+],
+targets: [
+  .target(name: "MyApp", dependencies: [
+    .product(name: "BirdTaxonomy", package: "bird-taxonomy")
+  ])
+]
+```
+
+```swift
+import BirdTaxonomy
+
+let taxonomy = try BirdTaxonomy.shared.get()
+let ko = taxonomy.koreanName(forCode: "stonec7") // "검은딱새"
+let initials = BirdTaxonomy.koreanInitials("큰고니") // "ㅋㄱㄴ"
+```
+
 ## 검증
 
 ```sh
 node --test test/verify.mjs
+swift test
 ```
 
 ## 데이터 동기화
