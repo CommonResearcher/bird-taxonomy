@@ -5,8 +5,14 @@ export const speciesKey = (s) =>
   s.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 
 const names = data;
+const orders = taxonomy.orders ?? [];
 const families = taxonomy.families;
 const orderMap = taxonomy.order;
+
+const resolveOrder = (orderIndex) => {
+  const ord = typeof orderIndex === "number" ? orders[orderIndex] : undefined;
+  return ord ? { index: orderIndex, korean: ord[0], scientific: ord[1] } : undefined;
+};
 
 const looseKey = (s) =>
   s
@@ -69,7 +75,7 @@ export function lookup(name, provided, scientificHint) {
   const tax = Object.hasOwn(orderMap, code) ? orderMap[code] : undefined;
   const fam = tax ? families[tax[1]] : undefined;
   const family = fam
-    ? { index: tax[1], korean: fam[0], english: fam[1], scientific: fam[2] }
+    ? { index: tax[1], korean: fam[0], english: fam[1], scientific: fam[2], order: resolveOrder(fam[3]) }
     : undefined;
   return { code, english, scientific, korean, taxonOrder: tax?.[0], family };
 }
@@ -87,11 +93,12 @@ export function scientificAliasesForCode(code) {
 }
 
 export function buildFamilyCatalog() {
-  const catalog = families.map(([korean, english, scientific], index) => ({
+  const catalog = families.map(([korean, english, scientific, orderIndex], index) => ({
     index,
     korean,
     english,
     scientific,
+    order: resolveOrder(orderIndex),
     species: [],
   }));
   for (const [code, [, familyIndex]] of Object.entries(orderMap).sort((a, b) => a[1][0] - b[1][0])) {
