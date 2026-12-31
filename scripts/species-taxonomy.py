@@ -1,305 +1,224 @@
-"""Build app/species-taxonomy.json from eBird public taxonomy CSV.
+"""Build data/species-taxonomy.json from eBird public taxonomy CSV and the
+official Ornithological Society of Korea (한국조류학회) Korean Bird Checklist.
+
+Official sources:
+  - eBird Taxonomy CSV:
+    https://api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv&cat=species&locale=ko
+  - 한국조류학회 조류종목록위원회, 《한국조류목록 (개정판; 2025)》 (v2.1):
+    Official Korean family names only; families not listed in the official
+    checklist are left with an empty Korean name ("").
 
 Usage:
-  curl -sSL "https://api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv&cat=species&locale=ko" -o taxonomy.csv
-  python3 scripts/species-taxonomy.py taxonomy.csv
+  curl -sSL "https://api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv&cat=species&locale=ko" -o /tmp/ebird-ko.csv
+  python3 scripts/species-taxonomy.py /tmp/ebird-ko.csv
+  python3 scripts/species-taxonomy.py /tmp/ebird-ko.csv --osk /path/to/osk-2025.xlsx
 """
+import argparse
 import csv
 import json
-import sys
+import re
+import tempfile
+import urllib.request
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
-FAMILY_KO = {
-    "Struthionidae": "타조과",
-    "Casuariidae": "화식조·에뮤과",
-    "Apterygidae": "키위과",
-    "Rheidae": "레아과",
-    "Tinamidae": "도요타조과",
-    "Anhimidae": "떠들썩오리과",
-    "Anseranatidae": "까치기러기과",
-    "Anatidae": "오리과",
-    "Megapodiidae": "무덤새과",
-    "Cracidae": "봉관조과",
-    "Numididae": "뿔닭과",
-    "Odontophoridae": "신대륙메추라기과",
-    "Phasianidae": "꿩과",
-    "Columbidae": "비둘기과",
-    "Mesitornithidae": "메사이트과",
-    "Pteroclidae": "사막꿩과",
-    "Otididae": "느시과",
-    "Musophagidae": "부채머리새과",
-    "Cuculidae": "두견이과",
-    "Caprimulgidae": "쏙독새과",
-    "Nyctibiidae": "포투과",
-    "Steatornithidae": "기름새과",
-    "Podargidae": "개구리입쏙독새과",
-    "Aegothelidae": "올빼미쏙독새과",
-    "Apodidae": "칼새과",
-    "Hemiprocnidae": "뿔칼새과",
-    "Trochilidae": "벌새과",
-    "Sarothruridae": "솜털뜸부기과",
-    "Rallidae": "뜸부기과",
-    "Heliornithidae": "지느러미발새과",
-    "Aramidae": "림프킨과",
-    "Psophiidae": "나팔새과",
-    "Gruidae": "두루미과",
-    "Pluvianellidae": "마젤란물떼새과",
-    "Chionidae": "칼집부리물떼새과",
-    "Burhinidae": "돌물떼새과",
-    "Pluvianidae": "이집트물떼새과",
-    "Recurvirostridae": "장다리물떼새과",
-    "Ibidorhynchidae": "따오기물떼새과",
-    "Haematopodidae": "검은머리물떼새과",
-    "Charadriidae": "물떼새과",
-    "Pedionomidae": "평원메추라기도요과",
-    "Thinocoridae": "씨앗도요과",
-    "Rostratulidae": "호사도요과",
-    "Jacanidae": "물꿩과",
-    "Scolopacidae": "도요과",
-    "Turnicidae": "세가락메추라기과",
-    "Dromadidae": "게물떼새과",
-    "Glareolidae": "제비물떼새과",
-    "Stercorariidae": "도둑갈매기과",
-    "Alcidae": "바다오리과",
-    "Laridae": "갈매기과",
-    "Phoenicopteridae": "홍학과",
-    "Podicipedidae": "논병아리과",
-    "Opisthocomidae": "호아친과",
-    "Rhynochetidae": "카구과",
-    "Eurypygidae": "태양해오라기과",
-    "Phaethontidae": "열대새과",
-    "Gaviidae": "아비과",
-    "Spheniscidae": "펭귄과",
-    "Diomedeidae": "알바트로스과",
-    "Oceanitidae": "남방바다제비과",
-    "Hydrobatidae": "바다제비과",
-    "Procellariidae": "슴새과",
-    "Ciconiidae": "황새과",
-    "Fregatidae": "군함조과",
-    "Sulidae": "얼가니새과",
-    "Anhingidae": "뱀목가마우지과",
-    "Phalacrocoracidae": "가마우지과",
-    "Threskiornithidae": "저어새과",
-    "Ardeidae": "백로과",
-    "Scopidae": "망치머리황새과",
-    "Balaenicipitidae": "넓적부리황새과",
-    "Pelecanidae": "사다새과",
-    "Cathartidae": "콘도르과",
-    "Sagittariidae": "뱀잡이수리과",
-    "Pandionidae": "물수리과",
-    "Accipitridae": "수리과",
-    "Tytonidae": "가면올빼미과",
-    "Strigidae": "올빼미과",
-    "Coliidae": "쥐새과",
-    "Leptosomidae": "쿠쿠파랑새과",
-    "Trogonidae": "비단날개새과",
-    "Upupidae": "후투티과",
-    "Phoeniculidae": "숲후투티과",
-    "Bucerotidae": "코뿔새과",
-    "Meropidae": "벌잡이새과",
-    "Todidae": "토디과",
-    "Momotidae": "벌새사촌과",
-    "Alcedinidae": "물총새과",
-    "Coraciidae": "파랑새과",
-    "Brachypteraciidae": "땅파랑새과",
-    "Bucconidae": "뻐꾸기오색조과",
-    "Galbulidae": "자카마르과",
-    "Lybiidae": "아프리카오색조과",
-    "Megalaimidae": "아시아오색조과",
-    "Capitonidae": "신대륙오색조과",
-    "Semnornithidae": "왕부리오색조과",
-    "Ramphastidae": "왕부리새과",
-    "Indicatoridae": "꿀길잡이새과",
-    "Picidae": "딱따구리과",
-    "Cariamidae": "느시사촌과",
-    "Falconidae": "매과",
-    "Strigopidae": "뉴질랜드앵무과",
-    "Cacatuidae": "관앵무과",
-    "Psittaculidae": "구대륙앵무과",
-    "Psittacidae": "신대륙·아프리카앵무과",
-    "Acanthisittidae": "뉴질랜드굴뚝새과",
-    "Calyptomenidae": "초록넓적부리새과",
-    "Eurylaimidae": "넓적부리새과",
-    "Sapayoidae": "사파요아과",
-    "Philepittidae": "아시티과",
-    "Pittidae": "팔색조과",
-    "Thamnophilidae": "개미새과",
-    "Melanopareiidae": "초승달가슴새과",
-    "Conopophagidae": "모기잡이새과",
-    "Grallariidae": "개미팔색조과",
-    "Rhinocryptidae": "타파쿨로과",
-    "Formicariidae": "개미지빠귀과",
-    "Furnariidae": "화덕새과",
-    "Pipridae": "마나킨과",
-    "Cotingidae": "코팅가과",
-    "Tityridae": "티티라과",
-    "Oxyruncidae": "뾰족부리새과",
-    "Onychorhynchidae": "왕관딱새과",
-    "Tyrannidae": "산적딱새과",
-    "Menuridae": "금조과",
-    "Atrichornithidae": "덤불새과",
-    "Ptilonorhynchidae": "바우어새과",
-    "Climacteridae": "오스트랄라시아나무발발이과",
-    "Maluridae": "요정굴뚝새과",
-    "Meliphagidae": "꿀빨이새과",
-    "Dasyornithidae": "수염새과",
-    "Pardalotidae": "보석새과",
-    "Acanthizidae": "가시부리새과",
-    "Pomatostomidae": "오스트랄라시아꼬리치레과",
-    "Orthonychidae": "통나무새과",
-    "Cinclosomatidae": "메추라기지빠귀과",
-    "Campephagidae": "할미새사촌과",
-    "Mohouidae": "모후아과",
-    "Neosittidae": "오스트레일리아동고비과",
-    "Psophodidae": "채찍새과",
-    "Eulacestomatidae": "쟁기부리새과",
-    "Oreoicidae": "오스트레일리아종새과",
-    "Falcunculidae": "때까치박새과",
-    "Paramythiidae": "열매쪼개기새과",
-    "Vireonidae": "비레오과",
-    "Pachycephalidae": "휘파람새과",
-    "Oriolidae": "꾀꼬리과",
-    "Machaerirhynchidae": "배부리딱새과",
-    "Artamidae": "숲제비·까치종다리과",
-    "Rhagologidae": "얼룩열매사냥새과",
-    "Platysteiridae": "눈테딱새과",
-    "Vangidae": "방가과",
-    "Pityriasidae": "보르네오털머리새과",
-    "Aegithinidae": "이오라과",
-    "Malaconotidae": "덤불때까치과",
-    "Rhipiduridae": "부채꼬리딱새과",
-    "Dicruridae": "바람까마귀과",
-    "Paradisaeidae": "극락조과",
-    "Ifritidae": "이프리트과",
-    "Monarchidae": "까치딱새과",
-    "Corcoracidae": "진흙둥지새과",
-    "Melampittidae": "멜람피타과",
-    "Platylophidae": "관어치과",
-    "Laniidae": "때까치과",
-    "Corvidae": "까마귀과",
-    "Cnemophilidae": "비단극락조과",
-    "Melanocharitidae": "열매쪼개기긴부리새과",
-    "Callaeidae": "뉴질랜드육수새과",
-    "Notiomystidae": "스티치버드과",
-    "Petroicidae": "오스트랄라시아울새과",
-    "Picathartidae": "바위새과",
-    "Chaetopidae": "바위뛰기새과",
-    "Eupetidae": "뜸부기꼬리치레과",
-    "Hyliotidae": "힐리오타과",
-    "Stenostiridae": "요정딱새과",
-    "Paridae": "박새과",
-    "Remizidae": "스윈호오목눈이과",
-    "Alaudidae": "종다리과",
-    "Panuridae": "수염오목눈이과",
-    "Nicatoridae": "니카토르과",
-    "Macrosphenidae": "아프리카휘파람새과",
-    "Cisticolidae": "개개비사촌과",
-    "Acrocephalidae": "개개비과",
-    "Locustellidae": "섬개개비과",
-    "Donacobiidae": "도나코비우스과",
-    "Bernieridae": "마다가스카르휘파람새과",
-    "Pnoepygidae": "컵날개꼬리치레과",
-    "Hirundinidae": "제비과",
-    "Pycnonotidae": "직박구리과",
-    "Phylloscopidae": "솔새과",
-    "Hyliidae": "힐리아과",
-    "Erythrocercidae": "노랑딱새과",
-    "Cettiidae": "휘파람새(숲새)과",
-    "Aegithalidae": "오목눈이과",
-    "Sylviidae": "흰턱딱새과",
-    "Paradoxornithidae": "붉은머리오목눈이과",
-    "Zosteropidae": "동박새과",
-    "Timaliidae": "꼬리치레과",
-    "Pellorneidae": "땅꼬리치레과",
-    "Leiothrichidae": "상사조·웃음지빠귀과",
-    "Regulidae": "상모솔새과",
-    "Tichodromidae": "벽발발이과",
-    "Sittidae": "동고비과",
-    "Salpornithidae": "점박이나무발발이과",
-    "Certhiidae": "나무발발이과",
-    "Polioptilidae": "각다귀잡이새과",
-    "Troglodytidae": "굴뚝새과",
-    "Elachuridae": "점박이굴뚝새과",
-    "Cinclidae": "물까마귀과",
-    "Buphagidae": "소등쪼기새과",
-    "Sturnidae": "찌르레기과",
-    "Mimidae": "흉내지빠귀과",
-    "Turdidae": "지빠귀과",
-    "Muscicapidae": "솔딱새과",
-    "Bombycillidae": "여새과",
-    "Mohoidae": "하와이꿀빨이새과",
-    "Ptiliogonatidae": "비단여새과",
-    "Dulidae": "야자수새과",
-    "Hylocitreidae": "힐로시트레아과",
-    "Hypocoliidae": "회색여새과",
-    "Promeropidae": "설탕새과",
-    "Modulatricidae": "점박이목새과",
-    "Dicaeidae": "꽃새과",
-    "Nectariniidae": "태양새과",
-    "Irenidae": "요정파랑새과",
-    "Chloropseidae": "잎새과",
-    "Peucedramidae": "올리브솔새과",
-    "Urocynchramidae": "분홍꼬리되새과",
-    "Ploceidae": "베짜기새과",
-    "Estrildidae": "납부리새과",
-    "Viduidae": "천인조과",
-    "Prunellidae": "바위종다리과",
-    "Passeridae": "참새과",
-    "Motacillidae": "할미새과",
-    "Fringillidae": "되새과",
-    "Calcariidae": "긴발톱멧새과",
-    "Rhodinocichlidae": "장미가슴풍금조과",
-    "Emberizidae": "멧새과",
-    "Passerellidae": "신대륙참새과",
-    "Calyptophilidae": "채트풍금조과",
-    "Phaenicophilidae": "히스파니올라풍금조과",
-    "Zeledoniidae": "굴뚝새지빠귀과",
-    "Teretistridae": "쿠바솔새과",
-    "Icteridae": "찌르레기사촌과",
-    "Parulidae": "신대륙솔새과",
-    "Mitrospingidae": "미트로스핑구스과",
-    "Cardinalidae": "홍관조과",
-    "Thraupidae": "풍금조과",
-}
+OSK_CHECKLIST_URL = (
+    "http://www.birdsinjeju.com/bbs/data/freebbs/"
+    "%E2%98%85%ED%95%9C%EA%B5%AD%EC%A1%B0%EB%A5%98%EB%AA%A9%EB%A1%9D_"
+    "%EA%B0%9C%EC%A0%95%ED%8C%90(2025_%EB%B0%B0%ED%8F%AC%EC%9A%A9).xlsx"
+)
+OSK_SHEET_NAME = "공식목록"
 
-csv_path = Path(sys.argv[1])
-root = Path(__file__).resolve().parents[1]
-species_index = json.loads((root / "data" / "species-index.json").read_text(encoding="utf-8"))
+XLSX_MAIN_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+XLSX_REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 
-families = []
-family_id = {}
-order = {}
-by_sci = {}
 
-with csv_path.open(encoding="utf-8-sig", newline="") as f:
-    rows = sorted(csv.DictReader(f), key=lambda r: float(r["TAXON_ORDER"]))
+def read_xlsx_sheet(xlsx_path: Path, sheet_name: str) -> list[dict[str, str]]:
+    with zipfile.ZipFile(xlsx_path) as zf:
+        rels = ET.fromstring(zf.read("xl/_rels/workbook.xml.rels"))
+        rid_to_target = {
+            rel.attrib["Id"]: "xl/" + rel.attrib["Target"].lstrip("/")
+            for rel in rels
+        }
+        wb = ET.fromstring(zf.read("xl/workbook.xml"))
+        target = None
+        for sheet in wb.findall(f".//{XLSX_MAIN_NS}sheet"):
+            if sheet.attrib.get("name") == sheet_name:
+                target = rid_to_target[sheet.attrib[f"{XLSX_REL_NS}id"]]
+                break
+        if not target:
+            raise ValueError(f"Sheet {sheet_name!r} not found in {xlsx_path}")
 
-for idx, r in enumerate(rows):
-    code = r["SPECIES_CODE"].strip().lower()
-    sci = r["FAMILY_SCI_NAME"].strip()
-    com = r["FAMILY_COM_NAME"].strip()
-    if not code or not sci:
-        continue
-    if sci not in family_id:
-        family_id[sci] = len(families)
-        families.append([FAMILY_KO.get(sci, com), com, sci])
-    fid = family_id[sci]
-    order[code] = [idx, fid]
-    by_sci[r["SCIENTIFIC_NAME"].strip().lower()] = [idx, fid]
+        shared_strings: list[str] = []
+        if "xl/sharedStrings.xml" in zf.namelist():
+            sst = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            for si in sst.findall(f"{XLSX_MAIN_NS}si"):
+                shared_strings.append(
+                    "".join(t.text or "" for t in si.iter(f"{XLSX_MAIN_NS}t"))
+                )
 
-# Fallback-match any legacy codes in species-index.json by scientific name.
-extra = 0
-for code, aliases in species_index.items():
-    if code not in order and len(aliases) > 1:
-        hit = by_sci.get(aliases[1].strip().lower())
-        if hit:
-            order[code] = hit
-            extra += 1
+        sheet_root = ET.fromstring(zf.read(target))
+        rows: list[dict[str, str]] = []
+        for row in sheet_root.findall(f".//{XLSX_MAIN_NS}sheetData/{XLSX_MAIN_NS}row"):
+            vals: dict[str, str] = {}
+            for cell in row.findall(f"{XLSX_MAIN_NS}c"):
+                col = re.match(r"([A-Z]+)", cell.attrib["r"]).group(1)
+                cell_type = cell.attrib.get("t")
+                val_node = cell.find(f"{XLSX_MAIN_NS}v")
+                if cell_type == "s" and val_node is not None:
+                    vals[col] = shared_strings[int(val_node.text)].strip()
+                elif cell_type == "inlineStr":
+                    vals[col] = "".join(
+                        t.text or "" for t in cell.iter(f"{XLSX_MAIN_NS}t")
+                    ).strip()
+                elif val_node is not None and val_node.text is not None:
+                    vals[col] = val_node.text.strip()
+            if vals:
+                rows.append(vals)
+        return rows
 
-out = root / "data" / "species-taxonomy.json"
-payload = {"families": families, "order": order}
-out.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-missing_ko = [f[2] for f in families if f[0] == f[1]]
-print(f"families={len(families)} species={len(order)} legacy_sci_matched={extra} missing_ko={len(missing_ko)} size={out.stat().st_size}")
-if missing_ko:
-    print("Missing Korean:", missing_ko)
+
+def load_osk_family_korean_names(
+    osk_path: Path, ebird_family_by_species: dict[str, str]
+) -> dict[str, str]:
+    """Extract official Korean family names from the OSK checklist XLSX.
+
+    Cross-validates each Family header against the eBird family of its member
+    species so header typos in the upstream spreadsheet (such as a Rallidae
+    section labeled 'Family Heliornithidae' in v2.1) are resolved to the actual
+    family of its listed species rather than misattributed.
+    """
+    rows = read_xlsx_sheet(osk_path, OSK_SHEET_NAME)
+    blocks: list[tuple[str, str, set[str]]] = []
+    cur_header: str | None = None
+    cur_ko: str | None = None
+    cur_member_fams: set[str] = set()
+
+    for row in rows[1:]:
+        kind = row.get("C", "").strip().lower()
+        if kind == "family":
+            if cur_header and cur_ko:
+                blocks.append((cur_header, cur_ko, cur_member_fams))
+            cur_header = re.sub(
+                r"^Family\s+", "", row.get("F", "").strip(), flags=re.I
+            ).strip()
+            cur_ko = row.get("E", "").strip()
+            cur_member_fams = set()
+        elif kind == "species" and cur_header:
+            sci = row.get("F", "").strip().lower()
+            ebird_fam = ebird_family_by_species.get(sci)
+            if ebird_fam:
+                cur_member_fams.add(ebird_fam)
+
+    if cur_header and cur_ko:
+        blocks.append((cur_header, cur_ko, cur_member_fams))
+
+    family_ko: dict[str, str] = {}
+    for header_sci, ko_name, member_fams in blocks:
+        target_sci = header_sci
+        if len(member_fams) == 1:
+            actual_sci = next(iter(member_fams))
+            if actual_sci != header_sci:
+                print(
+                    f"Resolved OSK header mismatch: {header_sci} -> {actual_sci} ({ko_name})"
+                )
+                target_sci = actual_sci
+        family_ko[target_sci] = ko_name
+    return family_ko
+
+
+def download_osk_checklist() -> Path:
+    tmp = tempfile.NamedTemporaryFile(prefix="osk-checklist-", suffix=".xlsx", delete=False)
+    tmp.close()
+    req = urllib.request.Request(
+        OSK_CHECKLIST_URL, headers={"User-Agent": "bird-taxonomy/species-taxonomy.py"}
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp, open(tmp.name, "wb") as dst:
+        dst.write(resp.read())
+    return Path(tmp.name)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Build data/species-taxonomy.json from eBird CSV and official OSK checklist."
+    )
+    parser.add_argument("csv_path", type=Path, help="Path to eBird taxonomy CSV")
+    parser.add_argument(
+        "--osk",
+        type=Path,
+        default=None,
+        help="Optional local path to official OSK Korean Bird Checklist XLSX",
+    )
+    args = parser.parse_args()
+
+    root = Path(__file__).resolve().parents[1]
+    species_index = json.loads(
+        (root / "data" / "species-index.json").read_text(encoding="utf-8")
+    )
+
+    with args.csv_path.open(encoding="utf-8-sig", newline="") as f:
+        rows = sorted(csv.DictReader(f), key=lambda r: float(r["TAXON_ORDER"]))
+
+    ebird_family_by_species: dict[str, str] = {}
+    for r in rows:
+        sci_sp = r["SCIENTIFIC_NAME"].strip().lower()
+        sci_fam = r["FAMILY_SCI_NAME"].strip()
+        if sci_sp and sci_fam:
+            ebird_family_by_species[sci_sp] = sci_fam
+
+    downloaded_osk: Path | None = None
+    try:
+        if args.osk is not None:
+            osk_path = args.osk
+        else:
+            downloaded_osk = download_osk_checklist()
+            osk_path = downloaded_osk
+        family_ko = load_osk_family_korean_names(osk_path, ebird_family_by_species)
+    finally:
+        if downloaded_osk is not None and downloaded_osk.exists():
+            downloaded_osk.unlink()
+
+    families = []
+    family_id = {}
+    order = {}
+    by_sci = {}
+
+    for idx, r in enumerate(rows):
+        code = r["SPECIES_CODE"].strip().lower()
+        sci = r["FAMILY_SCI_NAME"].strip()
+        com = r["FAMILY_COM_NAME"].strip()
+        if not code or not sci:
+            continue
+        if sci not in family_id:
+            family_id[sci] = len(families)
+            families.append([family_ko.get(sci, ""), com, sci])
+        fid = family_id[sci]
+        order[code] = [idx, fid]
+        by_sci[r["SCIENTIFIC_NAME"].strip().lower()] = [idx, fid]
+
+    # Fallback-match any legacy codes in species-index.json by scientific name.
+    extra = 0
+    for code, aliases in species_index.items():
+        if code not in order and len(aliases) > 1:
+            hit = by_sci.get(aliases[1].strip().lower())
+            if hit:
+                order[code] = hit
+                extra += 1
+
+    out = root / "data" / "species-taxonomy.json"
+    payload = {"families": families, "order": order}
+    out.write_text(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    official_ko = sum(1 for f in families if f[0])
+    print(
+        f"families={len(families)} official_ko={official_ko} "
+        f"no_ko={len(families) - official_ko} species={len(order)} "
+        f"legacy_sci_matched={extra} size={out.stat().st_size}"
+    )
+
+
+if __name__ == "__main__":
+    main()
