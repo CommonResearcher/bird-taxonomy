@@ -1,8 +1,15 @@
+export type OrderInfo = {
+  index: number;
+  korean: string;
+  scientific: string;
+};
+
 export type FamilyInfo = {
   index: number;
   korean: string;
   english: string;
   scientific: string;
+  order?: OrderInfo;
 };
 
 export type KoreanSpeciesEntry = {
@@ -33,6 +40,7 @@ export type CatalogFamily = {
   korean: string;
   english: string;
   scientific: string;
+  order?: OrderInfo;
   species: CatalogSpecies[];
 };
 

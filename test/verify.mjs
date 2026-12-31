@@ -45,6 +45,22 @@ test("species lookup resolves Korean, English, and scientific names", () => {
   }
   const koFamilies = catalog.filter((f) => f.korean.length > 0);
   assert.equal(koFamilies.length, 85, `Expected 85 official Korean families, got ${koFamilies.length}`);
+
+  // Verify official Korean order names and empty overseas order names.
+  assert.equal(bySci.get("Anatidae")?.order?.scientific, "Anseriformes");
+  assert.equal(bySci.get("Anatidae")?.order?.korean, "기러기목");
+  assert.equal(bySci.get("Picidae")?.order?.scientific, "Piciformes");
+  assert.equal(bySci.get("Picidae")?.order?.korean, "딱다구리목");
+  assert.equal(bySci.get("Struthionidae")?.order?.scientific, "Struthioniformes");
+  assert.equal(bySci.get("Struthionidae")?.order?.korean, "");
+  assert.equal(bySci.get("Psittaculidae")?.order?.scientific, "Psittaciformes");
+  assert.equal(bySci.get("Psittaculidae")?.order?.korean, "");
+  assert.equal(lookup("갈까마귀")?.family?.order?.korean, "참새목");
+
+  const uniqueOrders = new Map(catalog.filter((f) => f.order).map((f) => [f.order.scientific, f.order.korean]));
+  assert.equal(uniqueOrders.size, 45, `Expected 45 bird orders, got ${uniqueOrders.size}`);
+  const koOrders = [...uniqueOrders.values()].filter((ko) => ko.length > 0);
+  assert.equal(koOrders.length, 24, `Expected 24 official Korean orders, got ${koOrders.length}`);
 });
 
 test("region helpers handle KR, High Seas (XX), and coordinates", () => {
@@ -66,7 +82,7 @@ test("IUCN Red List static lookup loads lazily and caches values", async () => {
 test("all canonical JSON datasets exist and parse with expected entry counts", () => {
   const expected = {
     "species-index.json": (d) => Object.keys(d).length >= 10000,
-    "species-taxonomy.json": (d) => Array.isArray(d.families) && d.families.length >= 240 && Object.keys(d.order).length >= 10000,
+    "species-taxonomy.json": (d) => Array.isArray(d.orders) && d.orders.length >= 40 && Array.isArray(d.families) && d.families.length >= 240 && Object.keys(d.order).length >= 10000,
     "species-iucn.json": (d) => Object.keys(d).length >= 10000,
     "species-traits.json": (d) => Object.keys(d).length >= 10000,
     "species-sizes.json": (d) => Object.keys(d).length >= 10000,

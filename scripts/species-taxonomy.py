@@ -5,8 +5,8 @@ Official sources:
   - eBird Taxonomy CSV:
     https://api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv&cat=species&locale=ko
   - 한국조류학회 조류종목록위원회, 《한국조류목록 (개정판; 2025)》 (v2.1):
-    Official Korean family names only; families not listed in the official
-    checklist are left with an empty Korean name ("").
+    Official Korean order and family names only; orders and families not listed
+    in the official checklist are left with an empty Korean name ("").
 
 Usage:
   curl -sSL "https://api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv&cat=species&locale=ko" -o /tmp/ebird-ko.csv
@@ -79,10 +79,10 @@ def read_xlsx_sheet(xlsx_path: Path, sheet_name: str) -> list[dict[str, str]]:
         return rows
 
 
-def load_osk_family_korean_names(
+def load_osk_korean_names(
     osk_path: Path, ebird_family_by_species: dict[str, str]
-) -> dict[str, str]:
-    """Extract official Korean family names from the OSK checklist XLSX.
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Extract official Korean order and family names from the OSK checklist XLSX.
 
     Cross-validates each Family header against the eBird family of its member
     species so header typos in the upstream spreadsheet (such as a Rallidae
@@ -90,6 +90,7 @@ def load_osk_family_korean_names(
     family of its listed species rather than misattributed.
     """
     rows = read_xlsx_sheet(osk_path, OSK_SHEET_NAME)
+    order_ko: dict[str, str] = {}
     blocks: list[tuple[str, str, set[str]]] = []
     cur_header: str | None = None
     cur_ko: str | None = None
@@ -97,7 +98,14 @@ def load_osk_family_korean_names(
 
     for row in rows[1:]:
         kind = row.get("C", "").strip().lower()
-        if kind == "family":
+        if kind == "order":
+            ord_sci = re.sub(
+                r"^ORDER\s+", "", row.get("F", "").strip(), flags=re.I
+            ).strip().capitalize()
+            ord_ko = row.get("E", "").strip()
+            if ord_sci and ord_ko:
+                order_ko[ord_sci] = ord_ko
+        elif kind == "family":
             if cur_header and cur_ko:
                 blocks.append((cur_header, cur_ko, cur_member_fams))
             cur_header = re.sub(
@@ -125,7 +133,7 @@ def load_osk_family_korean_names(
                 )
                 target_sci = actual_sci
         family_ko[target_sci] = ko_name
-    return family_ko
+    return order_ko, family_ko
 
 
 def download_osk_checklist() -> Path:
@@ -174,11 +182,13 @@ def main() -> None:
         else:
             downloaded_osk = download_osk_checklist()
             osk_path = downloaded_osk
-        family_ko = load_osk_family_korean_names(osk_path, ebird_family_by_species)
+        order_ko, family_ko = load_osk_korean_names(osk_path, ebird_family_by_species)
     finally:
         if downloaded_osk is not None and downloaded_osk.exists():
             downloaded_osk.unlink()
 
+    orders = []
+    order_id = {}
     families = []
     family_id = {}
     order = {}
@@ -186,13 +196,20 @@ def main() -> None:
 
     for idx, r in enumerate(rows):
         code = r["SPECIES_CODE"].strip().lower()
+        ord_sci = r["ORDER"].strip()
         sci = r["FAMILY_SCI_NAME"].strip()
         com = r["FAMILY_COM_NAME"].strip()
         if not code or not sci:
             continue
+        oid = None
+        if ord_sci:
+            if ord_sci not in order_id:
+                order_id[ord_sci] = len(orders)
+                orders.append([order_ko.get(ord_sci, ""), ord_sci])
+            oid = order_id[ord_sci]
         if sci not in family_id:
             family_id[sci] = len(families)
-            families.append([family_ko.get(sci, ""), com, sci])
+            families.append([family_ko.get(sci, ""), com, sci, oid])
         fid = family_id[sci]
         order[code] = [idx, fid]
         by_sci[r["SCIENTIFIC_NAME"].strip().lower()] = [idx, fid]
@@ -207,16 +224,17 @@ def main() -> None:
                 extra += 1
 
     out = root / "data" / "species-taxonomy.json"
-    payload = {"families": families, "order": order}
+    payload = {"orders": orders, "families": families, "order": order}
     out.write_text(
         json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",
     )
-    official_ko = sum(1 for f in families if f[0])
+    official_ord_ko = sum(1 for o in orders if o[0])
+    official_fam_ko = sum(1 for f in families if f[0])
     print(
-        f"families={len(families)} official_ko={official_ko} "
-        f"no_ko={len(families) - official_ko} species={len(order)} "
-        f"legacy_sci_matched={extra} size={out.stat().st_size}"
+        f"orders={len(orders)} official_ord_ko={official_ord_ko} no_ord_ko={len(orders) - official_ord_ko} "
+        f"families={len(families)} official_fam_ko={official_fam_ko} no_fam_ko={len(families) - official_fam_ko} "
+        f"species={len(order)} legacy_sci_matched={extra} size={out.stat().st_size}"
     )
 
 

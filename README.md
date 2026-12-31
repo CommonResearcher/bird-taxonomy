@@ -7,7 +7,7 @@
 | 파일 | 내용 |
 | --- | --- |
 | `species-index.json` | eBird 종 코드별 `[영문명, 학명, 한국어명, ...별칭]` (11,201종) |
-| `species-taxonomy.json` | 과(Family) 목록(공식 한국어 과명 85과 포함) 및 분류학 순서 인덱스 |
+| `species-taxonomy.json` | 목(Order)·과(Family) 목록(공식 한국어 24목·85과 포함) 및 분류학 순서 인덱스 |
 | `species-iucn.json` | 공식 IUCN Red List(2026-1) 보전 등급 (`LC`·`NT`·`VU`·`EN`·`CR`·`EW`·`EX`·`DD`) |
 | `species-traits.json` | AVONET 평균 체중, 날개 길이, 먹이, 활동 방식, 주요 서식지, 이동 유형 |
 | `species-sizes.json` | AVONET 체중·날개 길이 기반 포스터용 상대 크기 데이터 |
@@ -74,7 +74,7 @@ swift test
 ## 출처 및 라이선스
 
 - 분류표·체크리스트: eBird / Cornell Lab of Ornithology (API v2 및 공개 분류표)
-- 한국어 과(Family)명: (사)한국조류학회 조류종목록위원회, 《한국조류목록 (개정판; 2025)》 (v2.1, 공식 등재 85과만 수록; 미등재 과는 빈 문자열로 두어 영문명·학명 표시)
+- 한국어 목(Order)·과(Family)명: (사)한국조류학회 조류종목록위원회, 《한국조류목록 (개정판; 2025)》 (v2.1, 공식 등재 24목·85과만 수록; 미등재 목·과는 빈 문자열로 두어 영문명·학명 표시)
 - 보전 등급: [The IUCN Red List of Threatened Species](https://www.iucnredlist.org/) (Version 2026-1, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), GBIF DwC-A 미러)
 - 생태·형태 특성: [AVONET (Tobias et al., 2022)](https://doi.org/10.1111/ele.13898) (CC BY 4.0)
 - 스티커 매핑: [huashu-bird-sticker](https://github.com/alchaincyf/huashu-bird-sticker) (CC BY 4.0)
