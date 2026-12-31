@@ -1,6 +1,6 @@
 {
   "name": "bird-taxonomy",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Shared eBird taxonomy, IUCN Red List, AVONET traits, regional checklists, and lookup utilities for birding apps.",
   "type": "module",
   "license": "MIT",

@@ -25,8 +25,26 @@ test("species lookup resolves Korean, English, and scientific names", () => {
   assert.equal(lookup("황로")?.code, "categr2");
   assert.equal(lookup("검은딱새")?.code, "stonec7");
   assert.ok(koreanSpecies.length > 600, `Expected >600 Korean species, got ${koreanSpecies.length}`);
-  assert.ok(buildFamilyCatalog().length >= 240, "Expected >=240 bird families");
+  const catalog = buildFamilyCatalog();
+  assert.ok(catalog.length >= 240, "Expected >=240 bird families");
   assert.ok(scientificAliasesForCode("yetbun1").includes("Emberiza elegans"));
+
+  const bySci = new Map(catalog.map((f) => [f.scientific, f]));
+  assert.equal(bySci.get("Anatidae")?.korean, "오리과");
+  assert.equal(bySci.get("Rallidae")?.korean, "뜸부기과");
+  assert.equal(bySci.get("Cettiidae")?.korean, "휘파람새과");
+  assert.equal(bySci.get("Sylviidae")?.korean, "흰턱딱새과");
+  assert.equal(bySci.get("Picidae")?.korean, "딱다구리과");
+  assert.equal(bySci.get("Monarchidae")?.korean, "긴꼬리딱새과");
+  assert.equal(bySci.get("Artamidae")?.korean, "숲제비과");
+  assert.equal(bySci.get("Passerellidae")?.korean, "신대륙멧새과");
+
+  // Non-official overseas families must not carry invented Korean translations.
+  for (const sci of ["Struthionidae", "Trochilidae", "Heliornithidae", "Pachycephalidae", "Momotidae", "Mitrospingidae"]) {
+    assert.equal(bySci.get(sci)?.korean, "", `Expected empty Korean family name for ${sci}`);
+  }
+  const koFamilies = catalog.filter((f) => f.korean.length > 0);
+  assert.equal(koFamilies.length, 85, `Expected 85 official Korean families, got ${koFamilies.length}`);
 });
 
 test("region helpers handle KR, High Seas (XX), and coordinates", () => {
